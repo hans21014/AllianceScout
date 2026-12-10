@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alliance Scout – FTC playoff pick finder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --black:#000;
+  --panel:#151515;
+  --panel-2:#1d1d1d;
+  --line:#2e2e2e;
+  --orange:#ff6a00;
+  --orange-dim:#b84a00;
+  --text:#f3f3f3;
+  --muted:#9b9b9b;
+  --bad:#ff4d4d;
+  --display:'Barlow Condensed','Arial Narrow',Impact,sans-serif;
+  --body:'Barlow','Helvetica Neue',Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--black)}
+body{margin:0;background:var(--black);color:var(--text);font-family:var(--body);font-size:16px;line-height:1.5}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+
+header.top{padding:28px clamp(16px,4vw,48px) 20px;border-bottom:3px solid var(--orange)}
+header.top h1{margin:0;font-family:var(--display);font-weight:700;font-size:clamp(34px,6vw,56px);line-height:1;letter-spacing:.01em}
+header.top p{margin:8px 0 0;color:var(--muted);max-width:60ch}
+
+.layout{display:grid;grid-template-columns:minmax(280px,340px) 1fr;gap:24px;padding:24px clamp(16px,4vw,48px) 64px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:1fr}}
+
+.controls{background:var(--panel);border:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:22px}
+.controls h2{margin:0 0 10px;font-family:var(--display);font-size:22px;font-weight:600}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.field label{font-size:14px;color:var(--muted)}
+.field input{background:var(--black);border:1px solid var(--line);padding:9px 10px;border-radius:2px;width:100%}
+.field input:focus{border-color:var(--orange)}
+.row2{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{background:var(--orange);color:#000;border:0;padding:10px 16px;font-weight:600;cursor:pointer;border-radius:2px}
+.btn:hover{background:#ff7f26}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+.btn.ghost:hover{border-color:var(--orange);color:var(--orange)}
+.btn.small{padding:5px 10px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:wait}
+
+.found{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.found button{text-align:left;background:var(--panel-2);border:1px solid var(--line);padding:7px 9px;cursor:pointer;border-radius:2px;font-size:14px}
+.found button:hover{border-color:var(--orange)}
+.found b{color:var(--orange);font-weight:600}
+
+.slider{margin-bottom:12px}
+.slider .lab{display:flex;justify-content:space-between;font-size:14px}
+.slider .lab span:last-child{color:var(--orange);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--orange);margin:4px 0 0}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.hint{color:var(--muted);font-size:14px;margin:0}
+
+#status{min-height:24px;margin-bottom:12px;font-size:15px}
+#status.err{color:var(--bad);border-left:3px solid var(--bad);padding:6px 10px;background:var(--panel)}
+#status.ok{color:var(--muted)}
+
+.empty{border:1px dashed var(--line);padding:40px 24px;color:var(--muted)}
+.empty h2{font-family:var(--display);font-size:28px;margin:0 0 6px;color:var(--text);font-weight:600}
+
+.picks{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-bottom:28px}
+@media (max-width:700px){.picks{grid-template-columns:1fr}}
+.best{background:var(--orange);color:#000;padding:22px 24px}
+.best .tag{font-weight:600;font-size:15px}
+.best .num{font-family:var(--display);font-weight:700;font-size:clamp(72px,12vw,120px);line-height:.9;margin:6px 0 2px}
+.best .name{font-family:var(--display);font-size:26px;font-weight:600;line-height:1.1}
+.best .score{margin-top:10px;font-weight:600}
+.best ul{margin:12px 0 0;padding-left:18px}
+.best li{margin-bottom:2px}
+.runners{display:flex;flex-direction:column;gap:12px}
+.runner{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--orange);padding:12px 16px;flex:1}
+.runner .num{font-family:var(--display);font-weight:700;font-size:38px;line-height:1}
+.runner .name{color:var(--muted);font-size:15px}
+.runner p{margin:6px 0 0;font-size:14px}
+
+.tablewrap{overflow-x:auto;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;min-width:720px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-family:var(--display);font-weight:600;font-size:18px;background:var(--panel);position:sticky;top:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.taken td{opacity:.35}
+tr.me td{background:#1f1208}
+td .tn{font-family:var(--display);font-weight:700;font-size:22px}
+td .nm{color:var(--muted);font-size:14px;margin-left:8px;display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.bar{display:inline-block;width:90px;height:8px;background:var(--panel-2);vertical-align:middle;margin-right:8px}
+.bar i{display:block;height:100%;background:var(--orange)}
+.badge{font-size:12px;border:1px solid var(--orange);color:var(--orange);padding:1px 6px;margin-left:6px}
+.tablehead{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.tablehead h2{margin:0;font-family:var(--display);font-size:26px;font-weight:600}
+.tablehead input{background:var(--panel);border:1px solid var(--line);padding:7px 10px;border-radius:2px}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Alliance Scout</h1>
+  <p>Pull an event’s teams from FTCScout and rank who to pick for playoffs, based on the strengths you care about.</p>
+</header>
+
+<div class="layout">
+  <aside class="controls">
+    <section>
+      <h2>Event</h2>
+      <div class="row2">
+        <div class="field"><label for="season">Season</label><input id="season" type="number" value="2026"></div>
+        <div class="field"><label for="code">Event code</label><input id="code" placeholder="e.g. USCALAS"></div>
+      </div>
+      <div class="field"><label for="search">Or search by name</label><input id="search" placeholder="Type part of an event name"><div class="found" id="found"></div></div>
+      <div class="field"><label for="me">Your team number</label><input id="me" type="number" placeholder="Optional"></div>
+      <div class="btns">
+        <button class="btn" id="load">Load teams</button>
+        <button class="btn ghost" id="demo">Try demo data</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>What matters most</h2>
+      <div class="presets">
+        <button class="btn ghost small" data-preset="balanced">Balanced</button>
+        <button class="btn ghost small" data-preset="auto">Auto focus</button>
+        <button class="btn ghost small" data-preset="tele">Teleop focus</button>
+        <button class="btn ghost small" data-preset="steady">Reliability</button>
+      </div>
+      <div id="sliders"></div>
+    </section>
+
+    <section>
+      <h2>Fit with your team</h2>
+      <div class="slider">
+        <div class="lab"><label for="w-comp">Favor partners that cover your gaps</label><span id="v-comp">30</span></div>
+        <input type="range" id="w-comp" min="0" max="100" value="30">
+      </div>
+      <p class="hint">Needs your team number. It boosts teams that are stronger than you in categories where you rank lower.</p>
+    </section>
+  </aside>
+
+  <main>
+    <div id="status" class="ok" aria-live="polite"></div>
+    <div id="out">
+      <div class="empty">
+        <h2>No event loaded yet</h2>
+        <p>Enter a season and event code, then choose Load teams. Want to see how it works first? Try the demo data.</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const API = 'https://api.ftcscout.org/graphql';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (x, d=1) => (x == null || isNaN(x)) ? '–' : Number(x).toFixed(d);
+
+const state = { teams: [], eventName: '', demo: false, taken: new Set(), filter: '' };
+
+const METRICS = [
+  { key: 'tot',  label: 'Total OPR',        def: 50 },
+  { key: 'auto', label: 'Auto points',      def: 25 },
+  { key: 'tele', label: 'Teleop points',    def: 25 },
+  { key: 'win',  label: 'Win rate',         def: 20 },
+  { key: 'rk',   label: 'Qualification rank', def: 10 }
+];
+const PRESETS = {
+  balanced: { tot: 50, auto: 25, tele: 25, win: 20, rk: 10 },
+  auto:     { tot: 30, auto: 80, tele: 15, win: 15, rk: 5 },
+  tele:     { tot: 30, auto: 15, tele: 80, win: 15, rk: 5 },
+  steady:   { tot: 25, auto: 15, tele: 15, win: 70, rk: 40 }
+};
+
+/* ---------- Settings (saved locally when possible) ---------- */
+function save(){ try{ localStorage.setItem('scout-settings', JSON.stringify({
+  season: $('#season').value, code: $('#code').value, me: $('#me').value,
+  w: weights(), comp: $('#w-comp').value })); }catch(e){} }
+function restore(){ try{
+  const s = JSON.parse(localStorage.getItem('scout-settings') || 'null'); if(!s) return;
+  if(s.season) $('#season').value = s.season;
+  if(s.code) $('#code').value = s.code;
+  if(s.me) $('#me').value = s.me;
+  if(s.w) METRICS.forEach(m => { if(s.w[m.key] != null) setSlider(m.key, s.w[m.key]); });
+  if(s.comp != null){ $('#w-comp').value = s.comp; $('#v-comp').textContent = s.comp; }
+}catch(e){} }
+
+/* ---------- Sliders ---------- */
+function buildSliders(){
+  $('#sliders').innerHTML = METRICS.map(m => `
+    <div class="slider">
+      <div class="lab"><label for="w-${m.key}">${m.label}</label><span id="v-${m.key}">${m.def}</span></div>
+      <input type="range" id="w-${m.key}" min="0" max="100" value="${m.def}">
+    </div>`).join('');
+  METRICS.forEach(m => $('#w-'+m.key).addEventListener('input', () => { $('#v-'+m.key).textContent = $('#w-'+m.key).value; save(); render(); }));
+}
+function setSlider(k, v){ $('#w-'+k).value = v; $('#v-'+k).textContent = v; }
+function weights(){ const w = {}; METRICS.forEach(m => w[m.key] = +$('#w-'+m.key).value); return w; }
+
+/* ---------- FTCScout API ---------- */
+async function gql(query, variables){
+  const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+  if(!r.ok) throw new Error('FTCScout answered with HTTP ' + r.status + '.');
+  const j = await r.json();
+  if(j.errors && !j.data) throw new Error(j.errors.map(e => e.message).join('; '));
+  return j.data;
+}
+
+// Ask the API which stat fields exist for this season so the query matches its schema.
+async function discover(season){
+  const fallback = { scalars: ['rank','rp','wins','losses','ties'], sub: { opr: ['totalPointsNp','autoPoints','dcPoints'] } };
+  try{
+    const d = await gql(`{ t: __type(name:"TeamEventStats${season}"){ fields{ name type{ name kind ofType{ name kind } } } } }`);
+    if(!d.t) return fallback;
+    const names = new Set(d.t.fields.map(f => f.name));
+    const typeOf = n => { const f = d.t.fields.find(x => x.name === n); return f && (f.type.name || (f.type.ofType && f.type.ofType.name)); };
+    const scalars = ['rank','rp','wins','losses','ties'].filter(n => names.has(n));
+    const sub = {};
+    for(const key of ['opr','avg']){
+      if(!names.has(key)) continue;
+      const tn = typeOf(key); if(!tn) continue;
+      const s = await gql(`{ t: __type(name:"${tn}"){ fields{ name } } }`);
+      if(s.t){
+        const fs = s.t.fields.map(f => f.name);
+        const want = ['totalPointsNp','autoPoints','dcPoints'].filter(x => fs.includes(x));
+        if(want.length) sub[key] = want;
+      }
+    }
+    if(!Object.keys(sub).length) return fallback;
+    return { scalars, sub };
+  }catch(e){ return fallback; }
+}
+
+async function loadEvent(){
+  const season = parseInt($('#season').value, 10);
+  const code = $('#code').value.trim().toUpperCase();
+  if(!season || !code){ return setStatus('Enter a season and an event code first.', true); }
+  $('#load').disabled = true; setStatus('Loading ' + code + '…');
+  try{
+    const { scalars, sub } = await discover(season);
+    const sel = scalars.join(' ') + ' ' + Object.entries(sub).map(([k, v]) => `${k}{${v.join(' ')}}`).join(' ');
+    const q = `query($season:Int!,$code:String!){ eventByCode(season:$season, code:$code){ name start teams{ teamNumber team{ name } stats{ __typename ... on TeamEventStats${season}{ ${sel} } } } } }`;
+    const d = await gql(q, { season, code });
+    const ev = d.eventByCode;
+    if(!ev) throw new Error('No event found for season ' + season + ' with code ' + code + '. Check both and try again.');
+    const teams = (ev.teams || []).map(t => {
+      const s = t.stats || {};
+      const o = s.opr || s.avg || {};
+      const games = (s.wins||0) + (s.losses||0) + (s.ties||0);
+      return {
+        num: t.teamNumber, name: t.team ? t.team.name : '',
+        tot: o.totalPointsNp ?? null, auto: o.autoPoints ?? null, tele: o.dcPoints ?? null,
+        wins: s.wins ?? null, losses: s.losses ?? null, ties: s.ties ?? null,
+        win: games ? ((s.wins||0) + 0.5*(s.ties||0)) / games : null,
+        rank: s.rank ?? null
+      };
+    });
+    if(!teams.some(t => t.tot != null)) throw new Error(ev.name + ' has no match stats yet. Try again after qualification matches have been played, or use the demo data.');
+    const played = teams.filter(t => t.rank != null).length;
+    teams.forEach(t => { t.rk = t.rank != null && played > 1 ? 1 - (t.rank - 1) / (played - 1) : null; });
+    state.teams = teams; state.eventName = ev.name; state.demo = false; state.taken = new Set();
+    setStatus('Loaded ' + teams.length + ' teams from ' + ev.name + '.');
+    save(); render();
+  }catch(e){
+    setStatus(e.message + (/fetch|network|failed/i.test(e.message) ? ' (Check your connection, and open this file directly in a browser rather than inside another app.)' : ''), true);
+  }finally{ $('#load').disabled = false; }
+}
+
+let searchTimer;
+$('#search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const text = $('#search').value.trim();
+  if(text.length < 3){ $('#found').innerHTML = ''; return; }
+  searchTimer = setTimeout(async () => {
+    try{
+      const season = parseInt($('#season').value, 10);
+      const d = await gql(`query($season:Int!,$q:String){ eventsSearch(season:$season, searchText:$q, limit:8){ code name start } }`, { season, q: text });
+      const list = d.eventsSearch || [];
+      $('#found').innerHTML = list.length ? list.map(e => `<button data-code="${esc(e.code)}"><b>${esc(e.code)}</b> ${esc(e.name)}</button>`).join('') : '<span class="hint">No events matched.</span>';
+    }catch(e){ $('#found').innerHTML = '<span class="hint">Search is unavailable right now. Enter the event code directly.</span>'; }
+  }, 350);
+});
+$('#found').addEventListener('click', e => {
+  const b = e.target.closest('button[data-code]'); if(!b) return;
+  $('#code').value = b.dataset.code; $('#found').innerHTML = ''; $('#search').value = ''; loadEvent();
+});
+
+/* ---------- Demo data ---------- */
+function demoTeams(){
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const names = ['Gear Heads','Circuit Breakers','Bolt Brigade','Hive Minds','Torque Tigers','Servo Squad','Pixel Pilots','Iron Owls','Voltage Vipers','Nano Knights','Rogue Rovers','Static Sparks','Alloy Ants','Binary Bees','Drift Drivers','Quantum Quills','Rivet Riders','Sprocket Sharks','Flux Falcons','Cobalt Crew','Maple Machines','Orbit Otters','Pulse Pandas','Titan Turtles'];
+  const teams = names.map((n, i) => {
+    const skill = rnd(), a = rnd(), b = rnd();
+    const auto = 8 + skill * 28 * (0.5 + a), tele = 15 + skill * 45 * (0.5 + b);
+    const w = Math.round(skill * 4 + rnd() * 1.5), l = 5 - Math.min(5, w);
+    return { num: 4000 + Math.floor(rnd() * 5000) + i, name: n, tot: auto + tele + rnd() * 6, auto, tele, wins: Math.min(5, w), losses: l, ties: 0, win: Math.min(5, w) / 5 };
+  });
+  teams.sort((x, y) => (y.win - x.win) || (y.tot - x.tot)).forEach((t, i) => { t.rank = i + 1; t.rk = 1 - i / (teams.length - 1); });
+  return teams;
+}
+$('#demo').addEventListener('click', () => {
+  state.teams = demoTeams(); state.eventName = 'Demo event (made-up data)'; state.demo = true; state.taken = new Set();
+  if(!$('#me').value) $('#me').value = state.teams[Math.floor(state.teams.length / 2)].num;
+  setStatus('Showing made-up demo data. Load a real event to scout for real.');
+  render();
+});
+
+/* ---------- Scoring ---------- */
+function compute(){
+  const T = state.teams; if(!T.length) return null;
+  const keys = METRICS.map(m => m.key);
+  const range = {};
+  keys.forEach(k => { const v = T.map(t => t[k]).filter(x => x != null && !isNaN(x)); range[k] = v.length ? [Math.min(...v), Math.max(...v)] : [0, 0]; });
+  T.forEach(t => {
+    t.n = {}; t.pos = {};
+    keys.forEach(k => {
+      const x = t[k]; const [lo, hi] = range[k];
+      t.n[k] = (x == null || isNaN(x)) ? 0 : (hi === lo ? 0.5 : (x - lo) / (hi - lo));
+      t.pos[k] = (x == null) ? null : 1 + T.filter(o => o[k] != null && o[k] > x).length;
+    });
+  });
+  const w = weights(); const sumW = keys.reduce((a, k) => a + w[k], 0) || 1;
+  const meNum = parseInt($('#me').value, 10);
+  const me = T.find(t => t.num === meNum) || null;
+  const c = me ? (+$('#w-comp').value) / 100 : 0;
+  const gapKeys = ['tot', 'auto', 'tele'];
+  const gapW = gapKeys.reduce((a, k) => a + w[k], 0) || 1;
+  T.forEach(t => {
+    const base = keys.reduce((a, k) => a + w[k] * t.n[k], 0) / sumW;
+    let fit = 0;
+    if(me) fit = Math.min(1, 2 * gapKeys.reduce((a, k) => a + w[k] * Math.max(0, t.n[k] - me.n[k]), 0) / gapW);
+    t.score = 100 * ((1 - c) * base + c * fit);
+  });
+  return { me, w };
+}
+
+function reasons(t, me){
+  const n = state.teams.length, top = Math.max(1, Math.ceil(n * 0.2)), out = [];
+  const lab = { tot: 'total OPR', auto: 'auto', tele: 'teleop' };
+  ['tot', 'auto', 'tele'].forEach(k => { if(t.pos[k] && t.pos[k] <= top) out.push(`#${t.pos[k]} in ${lab[k]} at this event (${fmt(t[k])})`); });
+  if(t.win != null && t.win >= 0.8 && (t.wins + t.losses + t.ties) >= 3) out.push(`Wins ${Math.round(t.win * 100)}% of its matches`);
+  if(me && me.num !== t.num){
+    const gaps = ['auto', 'tele'].filter(k => t.n[k] - me.n[k] > 0.2).map(k => lab[k]);
+    if(gaps.length) out.push('Covers your gap in ' + gaps.join(' and '));
+  }
+  if(!out.length) out.push('Solid all-around numbers for its score');
+  return out.slice(0, 3);
+}
+
+/* ---------- Rendering ---------- */
+function setStatus(msg, isErr){ const s = $('#status'); s.textContent = msg; s.className = isErr ? 'err' : 'ok'; }
+
+function render(){
+  const info = compute();
+  if(!info){ return; }
+  const { me } = info;
+  const sorted = [...state.teams].sort((a, b) => b.score - a.score);
+  const avail = sorted.filter(t => !state.taken.has(t.num) && !(me && t.num === me.num));
+  const best = avail[0], runners = avail.slice(1, 3);
+  const maxScore = Math.max(...sorted.map(t => t.score), 1);
+
+  let html = '';
+  if(best){
+    html += `<div class="picks"><div class="best">
+      <div class="tag">Best pick right now</div>
+      <div class="num">${esc(best.num)}</div>
+      <div class="name">${esc(best.name)}</div>
+      <div class="score">Match score ${fmt(best.score, 0)} out of 100</div>
+      <ul>${reasons(best, me).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    </div><div class="runners">` +
+    runners.map(t => `<div class="runner"><div class="num">${esc(t.num)} <span class="name">${esc(t.name)}</span></div><p>Score ${fmt(t.score, 0)}. ${esc(reasons(t, me)[0])}.</p></div>`).join('') +
+    `</div></div>`;
+  } else {
+    html += `<div class="empty"><h2>No teams left to pick</h2><p>Every team is marked as taken. Un-mark a team in the table below.</p></div>`;
+  }
+
+  const f = state.filter.toLowerCase();
+  const rows = sorted.filter(t => !f || String(t.num).includes(f) || (t.name || '').toLowerCase().includes(f));
+  html += `<div class="tablehead"><h2>${esc(state.eventName)}</h2>
+    <input id="filter" placeholder="Filter by number or name" value="${esc(state.filter)}" aria-label="Filter teams"></div>
+    <div class="tablewrap"><table><thead><tr>
+      <th>Team</th><th>Score</th><th class="n">Total OPR</th><th class="n">Auto</th><th class="n">Teleop</th><th class="n">W-L-T</th><th class="n">Rank</th><th></th>
+    </tr></thead><tbody>` +
+    rows.map(t => {
+      const isMe = me && t.num === me.num, taken = state.taken.has(t.num);
+      return `<tr class="${taken ? 'taken' : ''} ${isMe ? 'me' : ''}">
+        <td><span class="tn">${esc(t.num)}</span><span class="nm">${esc(t.name)}</span>${isMe ? '<span class="badge">You</span>' : ''}</td>
+        <td><span class="bar"><i style="width:${(t.score / maxScore * 100).toFixed(0)}%"></i></span>${fmt(t.score, 0)}</td>
+        <td class="n">${fmt(t.tot)}</td><td class="n">${fmt(t.auto)}</td><td class="n">${fmt(t.tele)}</td>
+        <td class="n">${t.wins == null ? '–' : t.wins + '-' + t.losses + '-' + t.ties}</td>
+        <td class="n">${t.rank ?? '–'}</td>
+        <td>${isMe ? '' : `<button class="btn ghost small" data-taken="${esc(t.num)}">${taken ? 'Put back' : 'Mark taken'}</button>`}</td>
+      </tr>`;
+    }).join('') + `</tbody></table></div>`;
+  $('#out').innerHTML = html;
+
+  const fi = $('#filter');
+  if(fi) fi.addEventListener('input', e => { state.filter = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#filter'); n.focus(); n.setSelectionRange(pos, pos); });
+}
+
+$('#out').addEventListener('click', e => {
+  const b = e.target.closest('button[data-taken]'); if(!b) return;
+  const n = parseInt(b.dataset.taken, 10);
+  state.taken.has(n) ? state.taken.delete(n) : state.taken.add(n);
+  render();
+});
+
+/* ---------- Wiring ---------- */
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+  const p = PRESETS[b.dataset.preset]; METRICS.forEach(m => setSlider(m.key, p[m.key])); save(); render();
+}));
+$('#w-comp').addEventListener('input', () => { $('#v-comp').textContent = $('#w-comp').value; save(); render(); });
+$('#me').addEventListener('input', () => { save(); render(); });
+$('#load').addEventListener('click', loadEvent);
+$('#code').addEventListener('keydown', e => { if(e.key === 'Enter') loadEvent(); });
+
+buildSliders();
+restore();
+</script>
+</body>
+</html>
