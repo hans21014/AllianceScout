@@ -124,6 +124,15 @@ tr.cap td:first-child{border-left:4px solid var(--orange)}
 .chip{background:var(--panel);border:1px solid var(--line);padding:5px 10px;font-size:14px}
 .chip b{font-family:var(--display);font-size:18px;margin-right:4px}
 .fine{color:var(--muted);font-size:14px;max-width:80ch}
+
+details.compare{border:1px solid var(--line);background:var(--panel);padding:12px 16px;margin-top:24px}
+details.compare summary{cursor:pointer;font-family:var(--display);font-size:24px;font-weight:600}
+details.compare textarea{width:100%;background:var(--black);color:var(--text);border:1px solid var(--line);padding:9px 10px;border-radius:2px;font:inherit;margin:8px 0}
+details.compare textarea:focus{border-color:var(--orange)}
+details.compare table{min-width:0}
+.score{font-family:var(--display);font-size:26px;font-weight:600;margin:14px 0 6px}
+.ok{color:var(--orange);font-weight:600}
+.tuned{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -204,7 +213,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (x, d=1) => (x == null || isNaN(x)) ? '–' : Number(x).toFixed(d);
 
-const state = { teams: [], eventName: '', demo: false, taken: new Set(), filter: '', tab: 'picks', updated: null };
+const state = { teams: [], eventName: '', demo: false, taken: new Set(), filter: '', tab: 'picks', updated: null, realText: '', tuned: null };
 
 const METRICS = [
   { key: 'tot',  label: 'Total OPR',        def: 50 },
@@ -453,6 +462,20 @@ function render(){
 $('#out').addEventListener('click', e => {
   const tb = e.target.closest('button[data-tab]');
   if(tb){ state.tab = tb.dataset.tab; render(); return; }
+  const cb = e.target.closest('button[data-cmp]');
+  if(cb){
+    state.realText = $('#real') ? $('#real').value : state.realText;
+    if(cb.dataset.cmp === 'tune'){ const real = parseReal(state.realText); state.tuned = real.length ? tune(real) : null; }
+    render(); return;
+  }
+  const ab = e.target.closest('button[data-apply]');
+  if(ab && state.tuned){
+    const t = state.tuned[+ab.dataset.apply];
+    METRICS.forEach(m => setSlider(m.key, t.pw[m.key]));
+    $('#w-lean').value = t.lean; $('#v-lean').textContent = t.lean;
+    $('#w-comp').value = t.comp; $('#v-comp').textContent = t.comp;
+    save(); render(); return;
+  }
   const b = e.target.closest('button[data-taken]'); if(!b) return;
   const n = parseInt(b.dataset.taken, 10);
   state.taken.has(n) ? state.taken.delete(n) : state.taken.add(n);
@@ -588,7 +611,84 @@ function forecastView(info){
       <div class="chips">${sim.left.map(t => `<span class="chip"><b>${esc(t.num)}</b>${esc(t.name)}</span>`).join('')}</div>`;
   }
   h += `<p class="fine">How this is predicted: captains are the top seeds by qualification rank. Each captain picks the best team still available using your slider weights and the fit slider. A captain accepts a pick only from a higher-ranked captain who is at least as strong as they are, and declines otherwise. How closely captains follow the qualification rankings instead of your slider weights is set by the “Captains follow the rankings” slider. If a captain is picked, the alliances below move up one spot and the next team in the rankings becomes the last captain. With 3-team alliances the second round runs in reverse order. Real picks also depend on scouting notes, friendships, and teams declining, so treat this as a starting point.</p>`;
+  h += compareView();
   return h;
+}
+
+/* ---------- Compare with real results ---------- */
+function parseReal(txt){
+  return (txt || '').split(/\n/).map(l => (l.match(/\d+/g) || []).map(Number)).filter(a => a.length >= 2);
+}
+
+// For each real alliance, find the forecast alliance that shares the most teams with it.
+function compareScore(sim, real){
+  let exact = 0, overlap = 0, total = 0; const rows = [];
+  real.forEach(r => {
+    let best = null, bestOv = -1;
+    sim.al.forEach(a => {
+      const mem = [a.cap.num, ...a.picks.map(p => p.team.num)];
+      const ov = r.filter(n => mem.includes(n)).length;
+      if(ov > bestOv){ bestOv = ov; best = mem; }
+    });
+    const fc = best || [];
+    const ok = fc.length === r.length && r.every(n => fc.includes(n));
+    if(ok) exact++;
+    overlap += Math.max(0, bestOv); total += r.length;
+    rows.push({ real: r, fc, ok });
+  });
+  return { exact, overlap, total, rows };
+}
+
+// Try many slider combinations and keep the ones that match the real alliances best.
+function tune(real){
+  const keep = { lean: $('#w-lean').value, comp: $('#w-comp').value, w: weights() };
+  const out = [];
+  for(const [pname, pw] of Object.entries(PRESETS)){
+    for(const lean of [0, 20, 40, 60, 80, 100]){
+      for(const comp of [0, 30, 60]){
+        METRICS.forEach(m => { $('#w-' + m.key).value = pw[m.key]; });
+        $('#w-lean').value = lean; $('#w-comp').value = comp;
+        compute();
+        const sim = simulate(); if(!sim) continue;
+        const sc = compareScore(sim, real);
+        const dist = Math.abs(lean - 40) / 100 + Math.abs(comp - 30) / 100 + (pname === 'balanced' ? 0 : 0.5);
+        out.push({ pname, pw, lean, comp, exact: sc.exact, overlap: sc.overlap, total: sc.total, dist });
+      }
+    }
+  }
+  METRICS.forEach(m => { $('#w-' + m.key).value = keep.w[m.key]; });
+  $('#w-lean').value = keep.lean; $('#w-comp').value = keep.comp;
+  compute();
+  out.sort((a, b) => (b.exact - a.exact) || (b.overlap - a.overlap) || (a.dist - b.dist));
+  return out.slice(0, 3);
+}
+
+function compareView(){
+  const real = parseReal(state.realText);
+  let h = `<details class="compare" ${state.realText ? 'open' : ''}><summary>Compare with real results</summary>
+    <p class="fine">Once the real alliances are known, type each one on its own line with the captain first, then the picks. For example: 2818 19746</p>
+    <textarea id="real" rows="5" placeholder="2818 19746&#10;20194 14169">${esc(state.realText)}</textarea>
+    <div class="btns"><button class="btn small" data-cmp="check">Check forecast</button><button class="btn ghost small" data-cmp="tune">Find best settings</button></div>`;
+  if(real.length){
+    const sim = simulate();
+    if(sim){
+      const sc = compareScore(sim, real);
+      const known = new Set(state.teams.map(t => t.num));
+      const unknown = [...new Set(real.flat())].filter(n => !known.has(n));
+      h += `<div class="score">${sc.exact} of ${real.length} alliances exactly right, ${sc.overlap} of ${sc.total} teams grouped with the right partners</div>
+        <div class="tablewrap"><table><thead><tr><th>Real alliance</th><th>Forecast alliance</th><th>Result</th></tr></thead><tbody>` +
+        sc.rows.map(r => `<tr><td>${r.real.map(esc).join(' + ')}</td><td>${r.fc.map(esc).join(' + ')}</td><td class="${r.ok ? 'ok' : ''}">${r.ok ? 'Exact match' : 'Off by ' + (r.real.length - r.real.filter(n => r.fc.includes(n)).length) + ' team(s)'}</td></tr>`).join('') +
+        '</tbody></table></div>';
+      if(unknown.length) h += `<p class="fine">These team numbers aren’t in the loaded event: ${unknown.map(esc).join(', ')}.</p>`;
+    }
+  }
+  if(state.tuned && state.tuned.length){
+    h += '<div class="score">Best matching settings</div>' + state.tuned.map((t, i) => `<div class="tuned">
+      <span>${esc(t.pname)} weights, rankings ${t.lean}, fit ${t.comp}: ${t.exact} exact, ${t.overlap} of ${t.total} teams</span>
+      <button class="btn ghost small" data-apply="${i}">Use these settings</button></div>`).join('') +
+      '<p class="fine">These are tuned to one event, so check them on another before trusting them.</p>';
+  }
+  return h + '</details>';
 }
 
 /* ---------- Wiring ---------- */
