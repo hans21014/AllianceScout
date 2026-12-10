@@ -495,35 +495,38 @@ function simulate(){
   const w = weights(), c = (+$('#w-comp').value) / 100;
   const gapW = ['tot', 'auto', 'tele'].reduce((a, k) => a + w[k], 0) || 1;
   const seedOrder = [...T].sort((a, b) => ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || (b.base - a.base));
-  const al = seedOrder.slice(0, N).map((t, i) => ({ seed: i + 1, cap: t, picks: [], promoted: false }));
+  const seedPos = new Map(seedOrder.map((t, i) => [t.num, i]));
+  const al = seedOrder.slice(0, N).map((t, i) => ({ cap: t, picks: [], start: i + 1, added: false }));
   const on = new Set(al.map(a => a.cap.num));
 
-  const order = [];
   for(let r = 0; r < size - 1; r++){
     const idx = [...Array(N).keys()]; if(r % 2 === 1) idx.reverse();
-    idx.forEach(i => order.push({ i, r }));
+    for(const i of idx){
+      const a = al[i]; if(!a) continue;
+      const cands = T.filter(t => {
+        if(t.num === a.cap.num) return false;
+        if(!on.has(t.num)) return true;
+        // A lower captain who has not picked yet can be taken, but only by a higher-ranked team.
+        if(r === 0){ const j = al.findIndex(x => x.cap.num === t.num); return j > i && al[j].picks.length === 0 && seedPos.get(a.cap.num) < seedPos.get(t.num); }
+        return false;
+      });
+      if(!cands.length) continue;
+      const scored = cands.map(t => ({ t, s: prefScore(a.cap, t, c, w, gapW) })).sort((x, y) => y.s - x.s);
+      const best = scored[0];
+      const pick = { team: best.t, score: best.s, margin: scored[1] ? best.s - scored[1].s : 99, alts: scored.slice(1, 4).map(x => x.t), round: r + 1 };
+      a.picks.push(pick);
+      const j = al.findIndex(x => x.cap.num === best.t.num);
+      if(j >= 0 && j !== i){
+        // The picked captain leaves their alliance: lower alliances move up one spot
+        // and the next team in the rankings becomes the last captain.
+        pick.tookCaptainOf = j + 1;
+        al.splice(j, 1);
+        const next = seedOrder.find(t => !on.has(t.num));
+        if(next){ al.push({ cap: next, picks: [], start: null, added: true }); on.add(next.num); }
+      } else { on.add(best.t.num); }
+    }
   }
-  for(const { i, r } of order){
-    const a = al[i];
-    const cands = T.filter(t => {
-      if(t.num === a.cap.num) return false;
-      if(!on.has(t.num)) return true;
-      if(r === 0){ const j = al.findIndex(x => x.cap.num === t.num); return j > i && al[j].picks.length === 0; }
-      return false;
-    });
-    if(!cands.length) break;
-    const scored = cands.map(t => ({ t, s: prefScore(a.cap, t, c, w, gapW) })).sort((x, y) => y.s - x.s);
-    const best = scored[0];
-    const pick = { team: best.t, score: best.s, margin: scored[1] ? best.s - scored[1].s : 99, alts: scored.slice(1, 4).map(x => x.t), round: r + 1 };
-    a.picks.push(pick);
-    const j = al.findIndex(x => x.cap.num === best.t.num);
-    if(j >= 0 && j !== i){
-      // A captain was taken by a higher seed, so that alliance promotes the next team in the rankings.
-      const next = seedOrder.find(t => !on.has(t.num));
-      pick.tookCaptainOf = al[j].seed;
-      if(next){ al[j].cap = next; al[j].promoted = true; on.add(next.num); }
-    } else { on.add(best.t.num); }
-  }
+  al.forEach((a, k) => { a.seed = k + 1; });
   const left = seedOrder.filter(t => !on.has(t.num)).sort((a, b) => b.base - a.base).slice(0, 8);
 
   const meNum = parseInt($('#me').value, 10);
@@ -567,8 +570,8 @@ function forecastView(info){
   h += '<div class="alliances">' + sim.al.map(a => {
     const mine = sim.meNum != null && (a.cap.num === sim.meNum || a.picks.some(p => p.team.num === sim.meNum));
     return `<div class="acard ${mine ? 'mine' : ''}">
-      <div class="ahead"><span>Alliance ${a.seed}</span>${a.promoted ? '<span class="badge">Captain moved up</span>' : ''}</div>
-      <div class="member"><span class="mn">${esc(a.cap.num)}</span>${esc(a.cap.name)}<small>Captain${a.cap.rank != null ? ', ranked #' + a.cap.rank : ''}${a.promoted ? ', promoted after a higher seed picked the original captain' : ''}</small></div>
+      <div class="ahead"><span>Alliance ${a.seed}</span>${a.added ? '<span class="badge">New captain</span>' : a.start !== a.seed ? '<span class="badge">Moved up</span>' : ''}</div>
+      <div class="member"><span class="mn">${esc(a.cap.num)}</span>${esc(a.cap.name)}<small>Captain${a.cap.rank != null ? ', ranked #' + a.cap.rank : ''}${a.added ? ', added as the last captain after another captain was picked' : a.start !== a.seed ? ', moved up from seed ' + a.start : ''}</small></div>
       ${a.picks.map(p => `<div class="member"><span class="mn">${esc(p.team.num)}</span>${esc(p.team.name)}<small>Round ${p.round} pick, ${lab(p.margin)}${p.tookCaptainOf ? ', takes Alliance ' + p.tookCaptainOf + '’s captain' : ''}${p.alts.length ? '. Also considered ' + p.alts.slice(0, 2).map(t => esc(t.num)).join(' and ') : ''}</small></div>`).join('')}
     </div>`;
   }).join('') + '</div>';
@@ -577,7 +580,7 @@ function forecastView(info){
     h += `<h2 style="font-family:var(--display);font-size:24px;margin:0">Best teams left on the board</h2>
       <div class="chips">${sim.left.map(t => `<span class="chip"><b>${esc(t.num)}</b>${esc(t.name)}</span>`).join('')}</div>`;
   }
-  h += `<p class="fine">How this is predicted: captains are the top seeds by qualification rank. Each captain picks the best team still available using your slider weights and the fit slider. If a higher seed picks another captain, that alliance promotes the next team in the rankings. With 3-team alliances the second round runs in reverse order. Real picks also depend on scouting notes, friendships, and teams declining, so treat this as a starting point.</p>`;
+  h += `<p class="fine">How this is predicted: captains are the top seeds by qualification rank. Each captain picks the best team still available using your slider weights and the fit slider. A captain can be picked only by a higher-ranked team, and declines otherwise, so a captain never accepts a pick from a team ranked below them. If a captain is picked, the alliances below move up one spot and the next team in the rankings becomes the last captain. With 3-team alliances the second round runs in reverse order. Real picks also depend on scouting notes, friendships, and teams declining, so treat this as a starting point.</p>`;
   return h;
 }
 
