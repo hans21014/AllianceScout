@@ -177,6 +177,11 @@ tr.cap td:first-child{border-left:4px solid var(--orange)}
           <select id="alliSize"><option selected>2</option><option>3</option></select></div>
       </div>
       <p class="hint">Check your event’s rules for these numbers. Defaults to 4 alliances of 2.</p>
+      <div class="slider" style="margin-top:12px">
+        <div class="lab"><label for="w-lean">Captains follow the rankings</label><span id="v-lean">40</span></div>
+        <input type="range" id="w-lean" min="0" max="100" value="40">
+      </div>
+      <p class="hint">Higher means captains pick in qualification rank order. Lower means they follow your slider weights.</p>
       <label class="check"><input type="checkbox" id="auto"> Refresh rankings every minute</label>
       <button class="btn ghost small" id="refresh">Refresh now</button>
     </section>
@@ -494,6 +499,8 @@ function simulate(){
   const N = Math.max(1, Math.min(cfg.n, Math.floor(T.length / size)));
   const w = weights(), c = (+$('#w-comp').value) / 100;
   const gapW = ['tot', 'auto', 'tele'].reduce((a, k) => a + w[k], 0) || 1;
+  const lean = (+$('#w-lean').value) / 100;
+  const ps = (cap, t) => (1 - lean) * prefScore(cap, t, c, w, gapW) + lean * 100 * t.n.rk;
   const seedOrder = [...T].sort((a, b) => ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || (b.base - a.base));
   const seedPos = new Map(seedOrder.map((t, i) => [t.num, i]));
   const al = seedOrder.slice(0, N).map((t, i) => ({ cap: t, picks: [], start: i + 1, added: false }));
@@ -507,11 +514,11 @@ function simulate(){
         if(t.num === a.cap.num) return false;
         if(!on.has(t.num)) return true;
         // A lower captain who has not picked yet can be taken, but only by a higher-ranked team.
-        if(r === 0){ const j = al.findIndex(x => x.cap.num === t.num); return j > i && al[j].picks.length === 0 && seedPos.get(a.cap.num) < seedPos.get(t.num); }
+        if(r === 0){ const j = al.findIndex(x => x.cap.num === t.num); return j > i && al[j].picks.length === 0 && seedPos.get(a.cap.num) < seedPos.get(t.num) && a.cap.base >= t.base; }
         return false;
       });
       if(!cands.length) continue;
-      const scored = cands.map(t => ({ t, s: prefScore(a.cap, t, c, w, gapW) })).sort((x, y) => y.s - x.s);
+      const scored = cands.map(t => ({ t, s: ps(a.cap, t) })).sort((x, y) => y.s - x.s);
       const best = scored[0];
       const pick = { team: best.t, score: best.s, margin: scored[1] ? best.s - scored[1].s : 99, alts: scored.slice(1, 4).map(x => x.t), round: r + 1 };
       a.picks.push(pick);
@@ -537,7 +544,7 @@ function simulate(){
     al.forEach(a => a.picks.forEach(p => { if(p.team.num === me.num) picked = { a, p }; }));
     const capAl = al.find(a => a.cap.num === me.num) || null;
     const interest = al.filter(a => a.cap.num !== me.num).map(a => {
-      const list = T.filter(t => t.num !== a.cap.num && !al.some(x => x.cap.num === t.num)).map(t => ({ t, s: prefScore(a.cap, t, c, w, gapW) })).sort((x, y) => y.s - x.s);
+      const list = T.filter(t => t.num !== a.cap.num && !al.some(x => x.cap.num === t.num)).map(t => ({ t, s: ps(a.cap, t) })).sort((x, y) => y.s - x.s);
       return { seed: a.seed, cap: a.cap, pos: list.findIndex(x => x.t.num === me.num) + 1 };
     }).filter(x => x.pos > 0).sort((x, y) => x.pos - y.pos).slice(0, 3);
     meInfo = { picked, capAl, interest };
@@ -580,7 +587,7 @@ function forecastView(info){
     h += `<h2 style="font-family:var(--display);font-size:24px;margin:0">Best teams left on the board</h2>
       <div class="chips">${sim.left.map(t => `<span class="chip"><b>${esc(t.num)}</b>${esc(t.name)}</span>`).join('')}</div>`;
   }
-  h += `<p class="fine">How this is predicted: captains are the top seeds by qualification rank. Each captain picks the best team still available using your slider weights and the fit slider. A captain can be picked only by a higher-ranked team, and declines otherwise, so a captain never accepts a pick from a team ranked below them. If a captain is picked, the alliances below move up one spot and the next team in the rankings becomes the last captain. With 3-team alliances the second round runs in reverse order. Real picks also depend on scouting notes, friendships, and teams declining, so treat this as a starting point.</p>`;
+  h += `<p class="fine">How this is predicted: captains are the top seeds by qualification rank. Each captain picks the best team still available using your slider weights and the fit slider. A captain accepts a pick only from a higher-ranked captain who is at least as strong as they are, and declines otherwise. How closely captains follow the qualification rankings instead of your slider weights is set by the “Captains follow the rankings” slider. If a captain is picked, the alliances below move up one spot and the next team in the rankings becomes the last captain. With 3-team alliances the second round runs in reverse order. Real picks also depend on scouting notes, friendships, and teams declining, so treat this as a starting point.</p>`;
   return h;
 }
 
@@ -603,6 +610,7 @@ $('#refresh').addEventListener('click', () => {
   loadEvent(true);
 });
 ['#alliN', '#alliSize'].forEach(sel => $(sel).addEventListener('change', render));
+$('#w-lean').addEventListener('input', () => { $('#v-lean').textContent = $('#w-lean').value; render(); });
 
 buildSliders();
 restore();
