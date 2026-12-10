@@ -98,6 +98,32 @@ td .nm{color:var(--muted);font-size:14px;margin-left:8px;display:inline-block;ma
 .tablehead{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:10px;flex-wrap:wrap}
 .tablehead h2{margin:0;font-family:var(--display);font-size:26px;font-weight:600}
 .tablehead input{background:var(--panel);border:1px solid var(--line);padding:7px 10px;border-radius:2px}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:20px;flex-wrap:wrap}
+.tab{background:transparent;border:0;border-bottom:3px solid transparent;padding:10px 14px;font-family:var(--display);font-size:20px;font-weight:600;color:var(--muted);cursor:pointer}
+.tab.on{color:var(--text);border-bottom-color:var(--orange)}
+.tab:hover{color:var(--orange)}
+.field select{background:var(--black);border:1px solid var(--line);padding:9px 10px;border-radius:2px;width:100%}
+.row2eq{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.check{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:15px}
+.check input{accent-color:var(--orange)}
+.source{color:var(--muted);font-size:14px;margin:0 0 12px;max-width:80ch}
+tr.cap td{background:#1a0f06}
+tr.cap td:first-child{border-left:4px solid var(--orange)}
+.alliances{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:24px}
+.acard{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--orange);padding:14px 16px}
+.acard.mine{background:#1f1208;border-color:var(--orange)}
+.ahead{display:flex;justify-content:space-between;align-items:center;font-family:var(--display);font-size:24px;font-weight:600;margin-bottom:6px}
+.member{padding:8px 0;border-top:1px solid var(--line)}
+.member .mn{font-family:var(--display);font-weight:700;font-size:32px;line-height:1;margin-right:8px}
+.member small{display:block;color:var(--muted);font-size:13px}
+.callout{border-left:4px solid var(--orange);background:var(--panel);padding:14px 18px;margin-bottom:22px}
+.callout h3{margin:0 0 6px;font-family:var(--display);font-size:26px;font-weight:600}
+.callout p{margin:4px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 22px}
+.chip{background:var(--panel);border:1px solid var(--line);padding:5px 10px;font-size:14px}
+.chip b{font-family:var(--display);font-size:18px;margin-right:4px}
+.fine{color:var(--muted);font-size:14px;max-width:80ch}
 </style>
 </head>
 <body>
@@ -139,7 +165,20 @@ td .nm{color:var(--muted);font-size:14px;margin-left:8px;display:inline-block;ma
         <div class="lab"><label for="w-comp">Favor partners that cover your gaps</label><span id="v-comp">30</span></div>
         <input type="range" id="w-comp" min="0" max="100" value="30">
       </div>
-      <p class="hint">Needs your team number. It boosts teams that are stronger than you in categories where you rank lower.</p>
+      <p class="hint">Needs your team number. It boosts teams that are stronger than you in categories where you rank lower. The alliance forecast also uses this for every captain’s picks.</p>
+    </section>
+
+    <section>
+      <h2>Alliance selection</h2>
+      <div class="row2eq">
+        <div class="field"><label for="alliN">Alliances</label>
+          <select id="alliN"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+        <div class="field"><label for="alliSize">Teams each</label>
+          <select id="alliSize"><option selected>2</option><option>3</option></select></div>
+      </div>
+      <p class="hint">Check your event’s rules for these numbers. Defaults to 4 alliances of 2.</p>
+      <label class="check"><input type="checkbox" id="auto"> Refresh rankings every minute</label>
+      <button class="btn ghost small" id="refresh">Refresh now</button>
     </section>
   </aside>
 
@@ -160,7 +199,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (x, d=1) => (x == null || isNaN(x)) ? '–' : Number(x).toFixed(d);
 
-const state = { teams: [], eventName: '', demo: false, taken: new Set(), filter: '' };
+const state = { teams: [], eventName: '', demo: false, taken: new Set(), filter: '', tab: 'picks', updated: null };
 
 const METRICS = [
   { key: 'tot',  label: 'Total OPR',        def: 50 },
@@ -218,7 +257,7 @@ async function discover(season){
     if(!d.t) return fallback;
     const names = new Set(d.t.fields.map(f => f.name));
     const typeOf = n => { const f = d.t.fields.find(x => x.name === n); return f && (f.type.name || (f.type.ofType && f.type.ofType.name)); };
-    const scalars = ['rank','rp','wins','losses','ties'].filter(n => names.has(n));
+    const scalars = ['rank','rp','tb1','qualMatchesPlayed','wins','losses','ties'].filter(n => names.has(n));
     const sub = {};
     for(const key of ['opr','avg']){
       if(!names.has(key)) continue;
@@ -235,11 +274,11 @@ async function discover(season){
   }catch(e){ return fallback; }
 }
 
-async function loadEvent(){
+async function loadEvent(silent){
   const season = parseInt($('#season').value, 10);
   const code = $('#code').value.trim().toUpperCase();
   if(!season || !code){ return setStatus('Enter a season and an event code first.', true); }
-  $('#load').disabled = true; setStatus('Loading ' + code + '…');
+  $('#load').disabled = true; if(!silent) setStatus('Loading ' + code + '…');
   try{
     const { scalars, sub } = await discover(season);
     const sel = scalars.join(' ') + ' ' + Object.entries(sub).map(([k, v]) => `${k}{${v.join(' ')}}`).join(' ');
@@ -256,14 +295,15 @@ async function loadEvent(){
         tot: o.totalPointsNp ?? null, auto: o.autoPoints ?? null, tele: o.dcPoints ?? null,
         wins: s.wins ?? null, losses: s.losses ?? null, ties: s.ties ?? null,
         win: games ? ((s.wins||0) + 0.5*(s.ties||0)) / games : null,
-        rank: s.rank ?? null
+        rank: s.rank ?? null, rp: s.rp ?? null, tb1: s.tb1 ?? null, played: s.qualMatchesPlayed ?? null
       };
     });
     if(!teams.some(t => t.tot != null)) throw new Error(ev.name + ' has no match stats yet. Try again after qualification matches have been played, or use the demo data.');
     const played = teams.filter(t => t.rank != null).length;
     teams.forEach(t => { t.rk = t.rank != null && played > 1 ? 1 - (t.rank - 1) / (played - 1) : null; });
-    state.teams = teams; state.eventName = ev.name; state.demo = false; state.taken = new Set();
-    setStatus('Loaded ' + teams.length + ' teams from ' + ev.name + '.');
+    state.teams = teams; state.eventName = ev.name; state.demo = false; state.updated = new Date();
+    if(!silent) state.taken = new Set();
+    setStatus((silent ? 'Updated ' : 'Loaded ') + teams.length + ' teams from ' + ev.name + ' at ' + state.updated.toLocaleTimeString() + '.');
     save(); render();
   }catch(e){
     setStatus(e.message + (/fetch|network|failed/i.test(e.message) ? ' (Check your connection, and open this file directly in a browser rather than inside another app.)' : ''), true);
@@ -297,13 +337,13 @@ function demoTeams(){
     const skill = rnd(), a = rnd(), b = rnd();
     const auto = 8 + skill * 28 * (0.5 + a), tele = 15 + skill * 45 * (0.5 + b);
     const w = Math.round(skill * 4 + rnd() * 1.5), l = 5 - Math.min(5, w);
-    return { num: 4000 + Math.floor(rnd() * 5000) + i, name: n, tot: auto + tele + rnd() * 6, auto, tele, wins: Math.min(5, w), losses: l, ties: 0, win: Math.min(5, w) / 5 };
+    return { num: 4000 + Math.floor(rnd() * 5000) + i, name: n, tot: auto + tele + rnd() * 6, auto, tele, wins: Math.min(5, w), losses: l, ties: 0, win: Math.min(5, w) / 5, rp: Math.min(5, w) * 2, played: 5 };
   });
   teams.sort((x, y) => (y.win - x.win) || (y.tot - x.tot)).forEach((t, i) => { t.rank = i + 1; t.rk = 1 - i / (teams.length - 1); });
   return teams;
 }
 $('#demo').addEventListener('click', () => {
-  state.teams = demoTeams(); state.eventName = 'Demo event (made-up data)'; state.demo = true; state.taken = new Set();
+  state.teams = demoTeams(); state.eventName = 'Demo event (made-up data)'; state.demo = true; state.taken = new Set(); state.updated = new Date();
   if(!$('#me').value) $('#me').value = state.teams[Math.floor(state.teams.length / 2)].num;
   setStatus('Showing made-up demo data. Load a real event to scout for real.');
   render();
@@ -333,6 +373,7 @@ function compute(){
     const base = keys.reduce((a, k) => a + w[k] * t.n[k], 0) / sumW;
     let fit = 0;
     if(me) fit = Math.min(1, 2 * gapKeys.reduce((a, k) => a + w[k] * Math.max(0, t.n[k] - me.n[k]), 0) / gapW);
+    t.base = base;
     t.score = 100 * ((1 - c) * base + c * fit);
   });
   return { me, w };
@@ -396,18 +437,149 @@ function render(){
         <td>${isMe ? '' : `<button class="btn ghost small" data-taken="${esc(t.num)}">${taken ? 'Put back' : 'Mark taken'}</button>`}</td>
       </tr>`;
     }).join('') + `</tbody></table></div>`;
-  $('#out').innerHTML = html;
+  const tabs = '<div class="tabs" role="tablist">' + [['picks', 'Best picks'], ['ranks', 'Qualification rankings'], ['forecast', 'Alliance forecast']].map(([k, l]) =>
+    `<button role="tab" class="tab ${state.tab === k ? 'on' : ''}" aria-selected="${state.tab === k}" data-tab="${k}">${l}</button>`).join('') + '</div>';
+  $('#out').innerHTML = tabs + (state.tab === 'ranks' ? rankingsView(info) : state.tab === 'forecast' ? forecastView(info) : html);
 
   const fi = $('#filter');
   if(fi) fi.addEventListener('input', e => { state.filter = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#filter'); n.focus(); n.setSelectionRange(pos, pos); });
 }
 
 $('#out').addEventListener('click', e => {
+  const tb = e.target.closest('button[data-tab]');
+  if(tb){ state.tab = tb.dataset.tab; render(); return; }
   const b = e.target.closest('button[data-taken]'); if(!b) return;
   const n = parseInt(b.dataset.taken, 10);
   state.taken.has(n) ? state.taken.delete(n) : state.taken.add(n);
   render();
 });
+
+/* ---------- Qualification rankings view ---------- */
+function allianceCfg(){ return { n: +$('#alliN').value, size: +$('#alliSize').value }; }
+
+function rankingsView(info){
+  const { n } = allianceCfg();
+  const me = info.me;
+  const rows = [...state.teams].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9));
+  const has = k => rows.some(t => t[k] != null);
+  const when = state.updated ? state.updated.toLocaleTimeString() : '';
+  const src = state.demo
+    ? 'These are made-up demo rankings.'
+    : 'Rankings come from FTCScout’s team stats for this event: rank, ranking points and record. FTCScout copies them from the official FTC scoring system, so they can trail the venue screens by a few minutes.';
+  return `<p class="source">${src}${when ? ' Last pulled at ' + esc(when) + '.' : ''} The orange rows are the top ${n} seeds, who would be alliance captains.</p>
+  <div class="tablewrap"><table><thead><tr>
+    <th class="n">Rank</th><th>Team</th>${has('rp') ? '<th class="n">Ranking pts</th>' : ''}${has('tb1') ? '<th class="n">Tiebreaker</th>' : ''}<th class="n">W-L-T</th>${has('played') ? '<th class="n">Matches</th>' : ''}<th class="n">Total OPR</th>
+  </tr></thead><tbody>` + rows.map((t, i) => {
+    const isMe = me && t.num === me.num;
+    return `<tr class="${t.rank != null && i < n ? 'cap' : ''} ${isMe ? 'me' : ''}">
+      <td class="n">${t.rank ?? '–'}</td>
+      <td><span class="tn">${esc(t.num)}</span><span class="nm">${esc(t.name)}</span>${isMe ? '<span class="badge">You</span>' : ''}</td>
+      ${has('rp') ? `<td class="n">${fmt(t.rp, 2)}</td>` : ''}${has('tb1') ? `<td class="n">${fmt(t.tb1, 2)}</td>` : ''}
+      <td class="n">${t.wins == null ? '–' : t.wins + '-' + t.losses + '-' + t.ties}</td>
+      ${has('played') ? `<td class="n">${t.played ?? '–'}</td>` : ''}
+      <td class="n">${fmt(t.tot)}</td></tr>`;
+  }).join('') + '</tbody></table></div>';
+}
+
+/* ---------- Alliance selection forecast ---------- */
+function prefScore(cap, t, c, w, gapW){
+  const fit = Math.min(1, 2 * ['tot', 'auto', 'tele'].reduce((a, k) => a + w[k] * Math.max(0, t.n[k] - cap.n[k]), 0) / gapW);
+  return 100 * ((1 - c) * t.base + c * fit);
+}
+
+// Every captain takes the team that scores highest for them, using the same sliders as above.
+function simulate(){
+  const T = state.teams; if(T.length < 2) return null;
+  const cfg = allianceCfg(), size = cfg.size;
+  const N = Math.max(1, Math.min(cfg.n, Math.floor(T.length / size)));
+  const w = weights(), c = (+$('#w-comp').value) / 100;
+  const gapW = ['tot', 'auto', 'tele'].reduce((a, k) => a + w[k], 0) || 1;
+  const seedOrder = [...T].sort((a, b) => ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || (b.base - a.base));
+  const al = seedOrder.slice(0, N).map((t, i) => ({ seed: i + 1, cap: t, picks: [], promoted: false }));
+  const on = new Set(al.map(a => a.cap.num));
+
+  const order = [];
+  for(let r = 0; r < size - 1; r++){
+    const idx = [...Array(N).keys()]; if(r % 2 === 1) idx.reverse();
+    idx.forEach(i => order.push({ i, r }));
+  }
+  for(const { i, r } of order){
+    const a = al[i];
+    const cands = T.filter(t => {
+      if(t.num === a.cap.num) return false;
+      if(!on.has(t.num)) return true;
+      if(r === 0){ const j = al.findIndex(x => x.cap.num === t.num); return j > i && al[j].picks.length === 0; }
+      return false;
+    });
+    if(!cands.length) break;
+    const scored = cands.map(t => ({ t, s: prefScore(a.cap, t, c, w, gapW) })).sort((x, y) => y.s - x.s);
+    const best = scored[0];
+    const pick = { team: best.t, score: best.s, margin: scored[1] ? best.s - scored[1].s : 99, alts: scored.slice(1, 4).map(x => x.t), round: r + 1 };
+    a.picks.push(pick);
+    const j = al.findIndex(x => x.cap.num === best.t.num);
+    if(j >= 0 && j !== i){
+      // A captain was taken by a higher seed, so that alliance promotes the next team in the rankings.
+      const next = seedOrder.find(t => !on.has(t.num));
+      pick.tookCaptainOf = al[j].seed;
+      if(next){ al[j].cap = next; al[j].promoted = true; on.add(next.num); }
+    } else { on.add(best.t.num); }
+  }
+  const left = seedOrder.filter(t => !on.has(t.num)).sort((a, b) => b.base - a.base).slice(0, 8);
+
+  const meNum = parseInt($('#me').value, 10);
+  const me = T.find(t => t.num === meNum) || null;
+  let meInfo = null;
+  if(me){
+    let picked = null;
+    al.forEach(a => a.picks.forEach(p => { if(p.team.num === me.num) picked = { a, p }; }));
+    const capAl = al.find(a => a.cap.num === me.num) || null;
+    const interest = al.filter(a => a.cap.num !== me.num).map(a => {
+      const list = T.filter(t => t.num !== a.cap.num && !al.some(x => x.cap.num === t.num)).map(t => ({ t, s: prefScore(a.cap, t, c, w, gapW) })).sort((x, y) => y.s - x.s);
+      return { seed: a.seed, cap: a.cap, pos: list.findIndex(x => x.t.num === me.num) + 1 };
+    }).filter(x => x.pos > 0).sort((x, y) => x.pos - y.pos).slice(0, 3);
+    meInfo = { picked, capAl, interest };
+  }
+  return { al, left, size, me: meInfo, meNum: me ? me.num : null };
+}
+
+function forecastView(info){
+  const sim = simulate();
+  if(!sim) return '<div class="empty"><h2>Not enough teams</h2><p>Load at least two teams to forecast alliance selection.</p></div>';
+  const lab = m => m >= 8 ? 'clear favorite' : m >= 3 ? 'likely' : 'toss-up';
+  const tl = t => `<b>${esc(t.num)}</b> ${esc(t.name)}`;
+  let h = '';
+
+  if(sim.me){
+    const m = sim.me; let body = '';
+    if(m.picked){
+      body = `<p>Most likely outcome: <b>Alliance ${m.picked.a.seed}</b> (captain ${tl(m.picked.a.cap)}) picks you in round ${m.picked.p.round}, a ${lab(m.picked.p.margin)}.</p>`;
+    } else if(m.capAl){
+      body = `<p>You’re captain of <b>Alliance ${m.capAl.seed}</b>. Forecast picks: ${m.capAl.picks.map(p => tl(p.team) + ' (' + lab(p.margin) + ')').join(', ') || 'none yet'}.</p>`;
+    } else {
+      body = `<p>In this forecast nobody picks you. Better numbers or a higher rank could change that.</p>`;
+    }
+    if(!m.capAl && m.interest.length){
+      body += `<p>Captains who rate you highest: ${m.interest.map(x => `Alliance ${x.seed} (you’re #${x.pos} on their list)`).join(', ')}.</p>`;
+    }
+    h += `<div class="callout"><h3>Your team’s outlook</h3>${body}</div>`;
+  }
+
+  h += '<div class="alliances">' + sim.al.map(a => {
+    const mine = sim.meNum != null && (a.cap.num === sim.meNum || a.picks.some(p => p.team.num === sim.meNum));
+    return `<div class="acard ${mine ? 'mine' : ''}">
+      <div class="ahead"><span>Alliance ${a.seed}</span>${a.promoted ? '<span class="badge">Captain moved up</span>' : ''}</div>
+      <div class="member"><span class="mn">${esc(a.cap.num)}</span>${esc(a.cap.name)}<small>Captain${a.cap.rank != null ? ', ranked #' + a.cap.rank : ''}${a.promoted ? ', promoted after a higher seed picked the original captain' : ''}</small></div>
+      ${a.picks.map(p => `<div class="member"><span class="mn">${esc(p.team.num)}</span>${esc(p.team.name)}<small>Round ${p.round} pick, ${lab(p.margin)}${p.tookCaptainOf ? ', takes Alliance ' + p.tookCaptainOf + '’s captain' : ''}${p.alts.length ? '. Also considered ' + p.alts.slice(0, 2).map(t => esc(t.num)).join(' and ') : ''}</small></div>`).join('')}
+    </div>`;
+  }).join('') + '</div>';
+
+  if(sim.left.length){
+    h += `<h2 style="font-family:var(--display);font-size:24px;margin:0">Best teams left on the board</h2>
+      <div class="chips">${sim.left.map(t => `<span class="chip"><b>${esc(t.num)}</b>${esc(t.name)}</span>`).join('')}</div>`;
+  }
+  h += `<p class="fine">How this is predicted: captains are the top seeds by qualification rank. Each captain picks the best team still available using your slider weights and the fit slider. If a higher seed picks another captain, that alliance promotes the next team in the rankings. With 3-team alliances the second round runs in reverse order. Real picks also depend on scouting notes, friendships, and teams declining, so treat this as a starting point.</p>`;
+  return h;
+}
 
 /* ---------- Wiring ---------- */
 document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
@@ -417,6 +589,17 @@ $('#w-comp').addEventListener('input', () => { $('#v-comp').textContent = $('#w-
 $('#me').addEventListener('input', () => { save(); render(); });
 $('#load').addEventListener('click', loadEvent);
 $('#code').addEventListener('keydown', e => { if(e.key === 'Enter') loadEvent(); });
+
+let autoTimer = null;
+$('#auto').addEventListener('change', () => {
+  clearInterval(autoTimer);
+  if($('#auto').checked) autoTimer = setInterval(() => { if(!state.demo && $('#code').value.trim()) loadEvent(true); }, 60000);
+});
+$('#refresh').addEventListener('click', () => {
+  if(state.demo) return setStatus('Demo data does not refresh. Load a real event to pull live rankings.');
+  loadEvent(true);
+});
+['#alliN', '#alliSize'].forEach(sel => $(sel).addEventListener('change', render));
 
 buildSliders();
 restore();
